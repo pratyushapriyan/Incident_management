@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h3>Create New Incident</h3>
+
+<form method="post" class="row g-3 mt-2">
+  <div class="col-md-8">
+    <label class="form-label">Title</label>
+    <input type="text" name="title" class="form-control" required>
+  </div>
+
+  <div class="col-md-4">
+    <label class="form-label">Severity</label>
+    <select name="severity" class="form-select">
+      <option value="LOW">LOW</option>
+      <option value="MEDIUM" selected>MEDIUM</option>
+      <option value="HIGH">HIGH</option>
+      <option value="CRITICAL">CRITICAL</option>
+    </select>
+  </div>
+
+  <div class="col-md-4">
+    <label class="form-label">Client ID</label>
+    <input type="number" name="client_id" class="form-control">
+  </div>
+
+  <div class="col-md-4">
+    <label class="form-label">Campaign ID</label>
+    <input type="text" name="campaign_id" class="form-control">
+  </div>
+
+  <div class="col-md-4">
+    <label class="form-label">Channel</label>
+    <input type="text" name="channel" class="form-control" placeholder="VOICE / SMS / WHATSAPP">
+  </div>
+
+  <div class="col-12">
+    <label class="form-label">Description</label>
+    <textarea name="description" class="form-control" rows="4"></textarea>
+  </div>
+
+  <div class="col-12">
+    <button type="submit" class="btn btn-primary">Create Incident</button>
+    <a href="/incidents" class="btn btn-secondary ms-2">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,7 @@
+/* static/custom.css */
+body {
+  font-size: 0.95rem;
+}
+.card {
+  border-radius: 0.5rem;
+}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-4">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h4 class="card-title mb-3 text-center">Enter Login Code</h4>
+        <p class="small text-muted text-center">
+          We have sent a 6-digit code to your registered email / phone.
+        </p>
+        {% if error %}
+          <div class="alert alert-danger py-2">{{ error }}</div>
+        {% endif %}
+
+        {% if challenge_id %}
+          <form method="post">
+            <input type="hidden" name="challenge_id" value="{{ challenge_id }}">
+            <div class="mb-3">
+              <label class="form-label">Login code (OTP)</label>
+              <input type="text" name="otp_code" class="form-control" required maxlength="6">
+            </div>
+            <button class="btn btn-primary w-100" type="submit">Verify &amp; Login</button>
+          </form>
+        {% else %}
+          <div class="text-center">
+            <a href="/login" class="btn btn-outline-primary btn-sm">Back to Login</a>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

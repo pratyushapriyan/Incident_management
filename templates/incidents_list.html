@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h3>Incidents</h3>
+  <a href="/incidents/new" class="btn btn-primary btn-sm">+ New Incident</a>
+</div>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-md-3">
+    <select class="form-select" name="status_filter">
+      <option value="">All Status</option>
+      {% for s in ["OPEN","IN_PROGRESS","ON_HOLD","RESOLVED","CLOSED","CANCELLED"] %}
+        <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-3">
+    <select class="form-select" name="severity_filter">
+      <option value="">All Severity</option>
+      {% for s in ["LOW","MEDIUM","HIGH","CRITICAL"] %}
+        <option value="{{ s }}" {% if severity_filter == s %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-2">
+    <button class="btn btn-outline-secondary w-100" type="submit">Filter</button>
+  </div>
+</form>
+
+<div class="table-responsive shadow-sm bg-white rounded">
+  <table class="table table-hover mb-0 align-middle">
+    <thead class="table-light">
+    <tr>
+      <th>ID</th>
+      <th>Title</th>
+      <th>Severity</th>
+      <th>Status</th>
+      <th>Client</th>
+      <th>Campaign</th>
+      <th>Channel</th>
+      <th>Detected</th>
+    </tr>
+    </thead>
+    <tbody>
+    {% for inc in incidents %}
+      <tr>
+        <td><a href="/incidents/{{ inc.incident_id }}">{{ inc.incident_id }}</a></td>
+        <td>{{ inc.title }}</td>
+        <td>
+          <span class="badge
+            {% if inc.severity == 'CRITICAL' %} bg-danger
+            {% elif inc.severity == 'HIGH' %} bg-warning text-dark
+            {% elif inc.severity == 'MEDIUM' %} bg-info text-dark
+            {% else %} bg-success
+            {% endif %}">
+            {{ inc.severity }}
+          </span>
+        </td>
+        <td>{{ inc.status }}</td>
+        <td>{{ inc.client_id }}</td>
+        <td>{{ inc.campaign_id }}</td>
+        <td>{{ inc.channel }}</td>
+        <td>{{ inc.detected_at }}</td>
+      </tr>
+    {% else %}
+      <tr>
+        <td colspan="8" class="text-center text-muted py-4">
+          No incidents found.
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

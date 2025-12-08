@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between mb-3">
+  <h3>Incident #{{ incident.incident_id }}</h3>
+  <a href="/incidents" class="btn btn-outline-secondary btn-sm">← Back</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-body">
+        <h5 class="card-title">{{ incident.title }}</h5>
+        <span class="badge bg-secondary me-1">{{ incident.status }}</span>
+        <span class="badge bg-info text-dark me-1">{{ incident.severity }}</span>
+        {% if incident.client_id %}
+        <span class="badge bg-light text-muted">Client: {{ incident.client_id }}</span>
+        {% endif %}
+        <p class="mt-3">{{ incident.description or "No description" }}</p>
+
+        <dl class="row small mt-3 mb-0">
+          <dt class="col-sm-3">Campaign</dt>
+          <dd class="col-sm-9">{{ incident.campaign_id or "-" }}</dd>
+
+          <dt class="col-sm-3">Channel</dt>
+          <dd class="col-sm-9">{{ incident.channel or "-" }}</dd>
+
+          <dt class="col-sm-3">Detected at</dt>
+          <dd class="col-sm-9">{{ incident.detected_at }}</dd>
+
+          <dt class="col-sm-3">Due at</dt>
+          <dd class="col-sm-9">{{ incident.due_at or "-" }}</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header">Comments</div>
+      <div class="card-body">
+        {% for c in comments %}
+          <div class="mb-2">
+            <div class="small text-muted">
+              {{ c.created_at }} — user {{ c.user_id }} ({{ c.visibility }})
+            </div>
+            <div>{{ c.comment_text }}</div>
+            <hr class="my-2">
+          </div>
+        {% else %}
+          <p class="text-muted">No comments yet.</p>
+        {% endfor %}
+
+        <form method="post" action="/incidents/{{ incident.incident_id }}/comment" class="mt-3">
+          <div class="mb-2">
+            <label class="form-label">Add Comment</label>
+            <textarea name="comment_text" class="form-control" rows="3" required></textarea>
+          </div>
+          <div class="mb-2">
+            <select name="visibility" class="form-select form-select-sm w-auto d-inline-block">
+              <option value="INTERNAL">INTERNAL</option>
+              <option value="EXTERNAL">EXTERNAL</option>
+            </select>
+            <button class="btn btn-sm btn-primary ms-2" type="submit">Post</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header">Status</div>
+      <div class="card-body">
+        <form method="post" action="/incidents/{{ incident.incident_id }}/status" class="row g-2">
+          <div class="col-12">
+            <select name="new_status" class="form-select form-select-sm">
+              {% for s in ["OPEN","IN_PROGRESS","ON_HOLD","RESOLVED","CLOSED","CANCELLED"] %}
+                <option value="{{ s }}" {% if incident.status == s %}selected{% endif %}>{{ s }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <input type="text" name="note" class="form-control form-control-sm" placeholder="Status change note">
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-sm btn-outline-primary w-100">Update Status</button>
+          </div>
+        </form>
+      </div>
+      <ul class="list-group list-group-flush small">
+        {% for h in status_history %}
+          <li class="list-group-item">
+            <div><strong>{{ h.old_status or "NONE" }} → {{ h.new_status }}</strong></div>
+            <div class="text-muted">{{ h.changed_at }} (by {{ h.changed_by_user_id }})</div>
+            {% if h.note %}<div>{{ h.note }}</div>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header">Assignments</div>
+      <div class="card-body">
+        <form method="post" action="/incidents/{{ incident.incident_id }}/assign" class="row g-2 mb-2">
+          <div class="col-12">
+            <input type="number" name="assigned_to_user_id" class="form-control form-control-sm"
+                   placeholder="User ID" required>
+          </div>
+          <div class="col-12">
+            <input type="text" name="note" class="form-control form-control-sm" placeholder="Assignment note">
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-sm btn-outline-success w-100">Assign / Reassign</button>
+          </div>
+        </form>
+
+        <p class="small mb-1">Current owner user_id: <strong>{{ incident.current_owner_user_id or "-" }}</strong></p>
+      </div>
+
+      <ul class="list-group list-group-flush small">
+        {% for a in assignments %}
+          <li class="list-group-item">
+            <div><strong>→ {{ a.assigned_to_user_id }}</strong> (by {{ a.assigned_by_user_id }})</div>
+            <div class="text-muted">{{ a.assigned_at }} {% if a.is_active == 0 %}(ended){% endif %}</div>
+            {% if a.note %}<div>{{ a.note }}</div>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
