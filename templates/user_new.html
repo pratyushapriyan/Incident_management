@@ -3,6 +3,7 @@
 <h3>Create User</h3>
 
 <form method="post" class="row g-3">
+
   <div class="col-md-6">
     <label>Username</label>
     <input name="username" class="form-control" required>
@@ -15,7 +16,7 @@
 
   <div class="col-md-6">
     <label>Full Name</label>
-    <input name="full_name" class="form-control">
+    <input name="full_name" class="form-control" required>
   </div>
 
   <div class="col-md-6">
@@ -23,22 +24,26 @@
     <input name="email" class="form-control">
   </div>
 
-  <div class="col-md-4">
-    <label>Department ID</label>
-    <input type="number" name="department_id" class="form-control">
-  </div>
-
-  <div class="col-md-4">
+  <div class="col-md-6">
     <label>Role</label>
     <select name="role" class="form-select">
-      <option value="USER">USER</option>
-      <option value="ADMIN">ADMIN</option>
+      <option value="1">ADMIN</option>
+      <option value="2" selected>USER</option>
+    </select>
+  </div>
+
+  <div class="col-md-6">
+    <label>Department</label>
+    <select name="department_id" class="form-select">
+      {% for id, name in departments.items() %}
+        <option value="{{ id }}">{{ name }}</option>
+      {% endfor %}
     </select>
   </div>
 
   <div class="col-12">
     <button class="btn btn-primary">Create</button>
-    <a href="/users" class="btn btn-secondary">Cancel</a>
+    <a href="/users" class="btn btn-secondary ms-2">Cancel</a>
   </div>
 </form>
 {% endblock %}

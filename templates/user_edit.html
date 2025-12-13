@@ -2,10 +2,11 @@
 {% block content %}
 <h3>Edit User — {{ data.username }}</h3>
 
-<form class="row g-3" method="post">
+<form method="post" class="row g-3">
+
   <div class="col-md-6">
     <label>Full Name</label>
-    <input name="full_name" class="form-control" value="{{ data.full_name }}">
+    <input name="full_name" class="form-control" value="{{ data.full_name }}" required>
   </div>
 
   <div class="col-md-6">
@@ -13,24 +14,22 @@
     <input name="email" class="form-control" value="{{ data.email }}">
   </div>
 
-  <div class="col-md-4">
-    <label>Department ID</label>
-    <input type="number" name="department_id" class="form-control" value="{{ data.department_id }}">
-  </div>
-
-  <div class="col-md-4">
+  <div class="col-md-6">
     <label>Role</label>
     <select name="role" class="form-select">
-      <option value="USER" {% if "USER" in current_roles %}selected{% endif %}>USER</option>
-      <option value="ADMIN" {% if "ADMIN" in current_roles %}selected{% endif %}>ADMIN</option>
+      <option value="1" {% if current_role == 1 %}selected{% endif %}>ADMIN</option>
+      <option value="2" {% if current_role == 2 %}selected{% endif %}>USER</option>
     </select>
   </div>
 
-  <div class="col-md-4">
-    <label>Status</label>
-    <select name="is_active" class="form-select">
-      <option value="1" {% if data.is_active == 1 %}selected{% endif %}>Active</option>
-      <option value="0" {% if data.is_active == 0 %}selected{% endif %}>Inactive</option>
+  <div class="col-md-6">
+    <label>Department</label>
+    <select name="department_id" class="form-select">
+      {% for id, name in departments.items() %}
+        <option value="{{ id }}" {% if data.department_id == id %}selected{% endif %}>
+          {{ name }}
+        </option>
+      {% endfor %}
     </select>
   </div>
 
@@ -41,7 +40,7 @@
 
   <div class="col-12">
     <button class="btn btn-primary">Save</button>
-    <a href="/users" class="btn btn-secondary">Cancel</a>
+    <a href="/users" class="btn btn-secondary ms-2">Cancel</a>
   </div>
 </form>
 {% endblock %}

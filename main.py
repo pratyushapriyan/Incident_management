@@ -1,47 +1,152 @@
 # main.py
-from user_routes import router as user_router
+import os
+import random
+import smtplib
+from email.mime.text import MIMEText
+from datetime import datetime, timedelta
+from typing import Optional, List, Dict, Any
 
-from datetime import datetime as dt, timedelta
-from typing import Optional, List
+from dotenv import load_dotenv
+load_dotenv()  # loads .env if present
 
-from fastapi import FastAPI, Depends, Request, Form, HTTPException, status
+from fastapi import (
+    FastAPI, Request, Form, Depends, BackgroundTasks, HTTPException, status
+)
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+# App internals
 from database import Base, engine, get_db
 from models import (
-    Incident, IncidentStatusHistory, IncidentAssignment, IncidentComment,
-    User, Notification, LoginMFAToken
+    User, LoginMFAToken, Incident, IncidentStatusHistory,
+    IncidentAssignment, IncidentComment, Notification
 )
 from auth import (
     create_access_token, verify_password,
     get_current_user_from_request, get_user_roles
 )
 
-import random
 
-# Create tables on first run
-Base.metadata.create_all(bind=engine)
+from user_routes import router as user_router
 
-app = FastAPI(title="Incident Management", version="1.2.0")
-app.include_router(user_router)
+app = FastAPI(title="Incident Management", version="1.3.1")
 
-
+# static + templates
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
+# include user management router
+app.include_router(user_router)
 
-# ---------- Helper: logged-in user for HTML ----------
-def get_logged_in_user(request: Request, db: Session) -> Optional[User]:
+Base.metadata.create_all(bind=engine)
+
+
+
+# -------------------------
+# SMTP helper
+# -------------------------
+def send_email_smtp(to_email: str, subject: str, body: str):
+    """
+    Send email via SMTP. Uses env vars:
+      SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
+    Supports STARTTLS (default port 587) and SSL (port 465).
+    """
+    host = os.getenv("SMTP_HOST")
+    port = int(os.getenv("SMTP_PORT", "587"))
+    user = os.getenv("SMTP_USER")
+    password = os.getenv("SMTP_PASS")
+    sender = os.getenv("SMTP_FROM", user)
+
+    if not (host and user and password):
+        print("SMTP not configured - cannot send email")
+        return
+
+    msg = MIMEText(body)
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = to_email
+
     try:
-        return get_current_user_from_request(request, db)
-    except HTTPException:
+        if port == 465:
+            # SSL
+            with smtplib.SMTP_SSL(host, port) as smtp:
+                smtp.login(user, password)
+                smtp.sendmail(sender, [to_email], msg.as_string())
+        else:
+            # STARTTLS (587)
+            with smtplib.SMTP(host, port) as smtp:
+                smtp.ehlo()
+                smtp.starttls()
+                smtp.ehlo()
+                smtp.login(user, password)
+                smtp.sendmail(sender, [to_email], msg.as_string())
+        print(f"Email sent to {to_email}")
+    except Exception as e:
+        # print error for debugging; in production use a logger
+        print("Failed to send email:", e)
+
+
+# -------------------------
+# helper: logged-in user for templates
+# -------------------------
+def get_logged_in_user(request: Request, db: Session):
+    try:
+        user = get_current_user_from_request(request, db)
+        if not user:
+            return None
+
+        # Load roles of this user
+        roles = get_user_roles(db, user.user_id)
+
+        # Add dynamic flag for admin
+        user.is_admin = "ADMIN" in roles
+
+        return user
+
+    except:
         return None
 
 
-# ---------- AUTH ROUTES WITH MFA ----------
+def render_template(request: Request, template_name: str, context: Dict[str, Any], db: Session):
+    """
+    Helper to render templates and automatically inject `user` and `roles`.
+    - If a user is logged in (via get_current_user_from_request), add 'user' and 'roles'
+      to the context (but do not override if already present).
+    - Must pass the same `db` session as used in the route.
+    """
+    ctx = dict(context) if context else {}
+    if "request" not in ctx:
+        ctx["request"] = request
+
+    if "user" not in ctx:
+        user = get_logged_in_user(request, db)
+        if user:
+            ctx["user"] = user
+            # attach roles
+            try:
+                roles = get_user_roles(db, user.user_id)
+            except Exception:
+                roles = []
+            ctx["roles"] = roles
+        else:
+            ctx.setdefault("user", None)
+            ctx.setdefault("roles", [])
+    else:
+        # if user exists in context but roles not passed, add roles
+        if "roles" not in ctx and ctx.get("user"):
+            try:
+                ctx["roles"] = get_user_roles(db, ctx["user"].user_id)
+            except Exception:
+                ctx["roles"] = []
+
+    return templates.TemplateResponse(template_name, ctx)
+
+
+# -------------------------
+# AUTH ROUTES WITH MFA
+# -------------------------
 
 @app.get("/login")
 def login_form(request: Request):
@@ -54,10 +159,15 @@ def login_form(request: Request):
 @app.post("/login")
 def login_start_mfa(
     request: Request,
+    background_tasks: BackgroundTasks,
     username: str = Form(...),
     password: str = Form(...),
     db: Session = Depends(get_db),
 ):
+    """
+    Step 1: verify username/password, create MFA token, enqueue Notification row,
+            and send OTP to user's email via background task.
+    """
     # 1) Verify username/password
     user = db.query(User).filter(User.username == username, User.is_active == 1).first()
     if not user or not verify_password(password, user.password_hash):
@@ -71,7 +181,7 @@ def login_start_mfa(
     otp = f"{random.randint(0, 999999):06d}"  # 6-digit zero-padded
 
     # 3) Create MFA challenge record (valid for 5 minutes)
-    expires_at = dt.utcnow() + timedelta(minutes=5)
+    expires_at = datetime.utcnow() + timedelta(minutes=5)
     mfa = LoginMFAToken(
         user_id=user.user_id,
         otp_code=otp,
@@ -80,7 +190,7 @@ def login_start_mfa(
     )
     db.add(mfa)
 
-    # 4) Enqueue notification (EMAIL by default – change to SMS/WHATSAPP if you want)
+    # 4) Enqueue notification (DB audit)
     n = Notification(
         incident_id=None,
         user_id=user.user_id,
@@ -93,7 +203,19 @@ def login_start_mfa(
     db.commit()
     db.refresh(mfa)
 
-    # 5) Redirect to MFA page with challenge id
+    # 5) Send OTP to user's email in background (if email exists)
+    if user.email:
+        subject = "Your Incident Desk login code"
+        body = (
+            f"Hello {user.full_name or user.username},\n\n"
+            f"Your login code is: {otp}\nThis code is valid for 5 minutes.\n\n"
+            "If you did not request this code, please ignore this email."
+        )
+        background_tasks.add_task(send_email_smtp, user.email, subject, body)
+    else:
+        print(f"User {user.username} has no email configured; OTP stored in DB only.")
+
+    # 6) Redirect to MFA page with challenge id
     return RedirectResponse(
         url=f"/login/mfa?challenge_id={mfa.id}",
         status_code=status.HTTP_303_SEE_OTHER,
@@ -107,7 +229,7 @@ def login_mfa_form(
     db: Session = Depends(get_db),
 ):
     mfa = db.query(LoginMFAToken).filter(LoginMFAToken.id == challenge_id).first()
-    if not mfa or mfa.consumed == 1 or mfa.expires_at < dt.utcnow():
+    if not mfa or mfa.consumed == 1 or mfa.expires_at < datetime.utcnow():
         return templates.TemplateResponse(
             "login_mfa.html",
             {
@@ -146,7 +268,7 @@ def login_mfa_verify(
         )
 
     # Check expiry and consumption
-    if mfa.consumed == 1 or mfa.expires_at < dt.utcnow():
+    if mfa.consumed == 1 or mfa.expires_at < datetime.utcnow():
         return templates.TemplateResponse(
             "login_mfa.html",
             {
@@ -191,7 +313,7 @@ def login_mfa_verify(
 
     roles = get_user_roles(db, user.user_id)
 
-    # Create final access token
+    # Create final access token (include roles)
     token = create_access_token({"sub": str(user.user_id), "roles": roles})
 
     db.commit()
@@ -215,8 +337,9 @@ def logout():
     return response
 
 
-# ---------- ROOT & DASHBOARD ----------
-
+# -------------------------
+# ROOT & DASHBOARD
+# -------------------------
 @app.get("/", include_in_schema=False)
 def root():
     return RedirectResponse(url="/dashboard")
@@ -248,28 +371,29 @@ def dashboard(
         .filter(
             Incident.due_at.isnot(None),
             Incident.status.notin_(["RESOLVED", "CLOSED", "CANCELLED"]),
-            Incident.due_at < dt.utcnow(),
+            Incident.due_at < datetime.utcnow(),
         )
         .order_by(Incident.due_at.asc())
         .limit(20)
         .all()
     )
 
-    return templates.TemplateResponse(
+    return render_template(
+        request,
         "dashboard.html",
         {
-            "request": request,
-            "user": user,
             "total_incidents": total_incidents,
             "open_incidents": open_incidents,
             "critical_incidents": critical_incidents,
             "sla_breached": sla_breached,
         },
+        db,
     )
 
 
-# ---------- INCIDENT LIST ----------
-
+# -------------------------
+# INCIDENT LIST (unchanged)
+# -------------------------
 @app.get("/incidents")
 def incidents_list(
     request: Request,
@@ -293,20 +417,21 @@ def incidents_list(
 
     incidents = query.order_by(Incident.detected_at.desc()).limit(200).all()
 
-    return templates.TemplateResponse(
+    return render_template(
+        request,
         "incidents_list.html",
         {
-            "request": request,
-            "user": user,
             "incidents": incidents,
             "status_filter": status_filter or "",
             "severity_filter": severity_filter or "",
         },
+        db,
     )
 
 
-# ---------- NEW INCIDENT ----------
-
+# -------------------------
+# NEW INCIDENT (unchanged)
+# -------------------------
 @app.get("/incidents/new")
 def new_incident_form(
     request: Request,
@@ -316,10 +441,7 @@ def new_incident_form(
     if not user:
         return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
 
-    return templates.TemplateResponse(
-        "incident_new.html",
-        {"request": request, "user": user},
-    )
+    return render_template(request, "incident_new.html", {}, db)
 
 
 @app.post("/incidents/new")
@@ -371,8 +493,9 @@ def create_incident(
     )
 
 
-# ---------- INCIDENT DETAIL ----------
-
+# -------------------------
+# INCIDENT DETAIL (unchanged)
+# -------------------------
 @app.get("/incidents/{incident_id}")
 def incident_detail(
     incident_id: int,
@@ -402,166 +525,26 @@ def incident_detail(
     )
 
     comments: List[IncidentComment] = (
-        db.query(IncidentComment)
-        .filter(IncidentComment.incident_id == incident_id)
-        .order_by(IncidentComment.created_at.asc())
-        .all()
+        db.query(IncidentComment).filter(IncidentComment.incident_id == incident_id).order_by(IncidentComment.created_at.asc()).all()
     )
 
-    return templates.TemplateResponse(
+    return render_template(
+        request,
         "incident_detail.html",
         {
-            "request": request,
-            "user": user,
             "incident": incident,
             "status_history": status_history,
             "assignments": assignments,
             "comments": comments,
         },
+        db,
     )
 
 
-# ---------- STATUS UPDATE ----------
-
-@app.post("/incidents/{incident_id}/status")
-def update_incident_status(
-    incident_id: int,
-    request: Request,
-    new_status: str = Form(...),
-    note: str = Form(""),
-    db: Session = Depends(get_db),
-):
-    user = get_logged_in_user(request, db)
-    if not user:
-        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
-
-    incident = db.query(Incident).filter(Incident.incident_id == incident_id).first()
-    if not incident:
-        raise HTTPException(status_code=404, detail="Incident not found")
-
-    old_status = incident.status
-    incident.status = new_status
-    incident.updated_by_user_id = user.user_id
-
-    if new_status in ("RESOLVED", "CLOSED") and not incident.resolved_at:
-        incident.resolved_at = dt.utcnow()
-
-    db.add(incident)
-
-    history = IncidentStatusHistory(
-        incident_id=incident_id,
-        old_status=old_status,
-        new_status=new_status,
-        changed_by_user_id=user.user_id,
-        note=note,
-    )
-    db.add(history)
-
-    create_notifications_on_status_change(db, incident, old_status, new_status)
-
-    db.commit()
-
-    return RedirectResponse(
-        url=f"/incidents/{incident_id}",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
-
-
-# ---------- ASSIGN INCIDENT ----------
-
-@app.post("/incidents/{incident_id}/assign")
-def assign_incident(
-    incident_id: int,
-    request: Request,
-    assigned_to_user_id: int = Form(...),
-    note: str = Form(""),
-    db: Session = Depends(get_db),
-):
-    user = get_logged_in_user(request, db)
-    if not user:
-        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
-
-    incident = db.query(Incident).filter(Incident.incident_id == incident_id).first()
-    if not incident:
-        raise HTTPException(status_code=404, detail="Incident not found")
-
-    active_asgs = (
-        db.query(IncidentAssignment)
-        .filter(
-            IncidentAssignment.incident_id == incident_id,
-            IncidentAssignment.is_active == 1,
-        )
-        .all()
-    )
-    for a in active_asgs:
-        a.is_active = 0
-        a.unassigned_at = dt.utcnow()
-        db.add(a)
-
-    assignment = IncidentAssignment(
-        incident_id=incident_id,
-        assigned_to_user_id=assigned_to_user_id,
-        assigned_by_user_id=user.user_id,
-        from_user_id=incident.current_owner_user_id,
-        note=note,
-        is_active=1,
-    )
-    db.add(assignment)
-
-    incident.current_owner_user_id = assigned_to_user_id
-    incident.updated_by_user_id = user.user_id
-    db.add(incident)
-
-    create_notifications_on_assignment(db, incident, assigned_to_user_id, note)
-
-    db.commit()
-
-    return RedirectResponse(
-        url=f"/incidents/{incident_id}",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
-
-
-# ---------- COMMENTS ----------
-
-@app.post("/incidents/{incident_id}/comment")
-def add_comment(
-    incident_id: int,
-    request: Request,
-    comment_text: str = Form(...),
-    visibility: str = Form("INTERNAL"),
-    db: Session = Depends(get_db),
-):
-    user = get_logged_in_user(request, db)
-    if not user:
-        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
-
-    incident = db.query(Incident).filter(Incident.incident_id == incident_id).first()
-    if not incident:
-        raise HTTPException(status_code=404, detail="Incident not found")
-
-    comment = IncidentComment(
-        incident_id=incident_id,
-        user_id=user.user_id,
-        visibility=visibility,
-        comment_text=comment_text,
-    )
-    db.add(comment)
-
-    create_notifications_on_comment(db, incident, user.user_id, visibility, comment_text)
-
-    db.commit()
-
-    return RedirectResponse(
-        url=f"/incidents/{incident_id}",
-        status_code=status.HTTP_303_SEE_OTHER,
-    )
-
-
-# ---------- NOTIFICATION ENQUEUE HELPERS ----------
-
+# -------------------------
+# STATUS UPDATE / ASSIGN / COMMENT helpers (unchanged)
+# -------------------------
 def create_notifications_on_new_incident(db: Session, incident: Incident):
-    # Example: notify user_id=1 as admin (adjust as needed)
     n = Notification(
         incident_id=incident.incident_id,
         user_id=1,

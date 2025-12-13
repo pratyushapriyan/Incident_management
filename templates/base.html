@@ -19,26 +19,23 @@
     <a class="navbar-brand" href="/dashboard">Incident Desk</a>
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
-            data-bs-target="#navbarNav" aria-controls="navbarNav"
-            aria-expanded="false" aria-label="Toggle navigation">
+            data-bs-target="#navbarNav">
       <span class="navbar-toggler-icon"></span>
     </button>
 
     <div class="collapse navbar-collapse" id="navbarNav">
       <ul class="navbar-nav me-auto">
-
         {% if user %}
           <li class="nav-item">
             <a class="nav-link" href="/incidents">Incidents</a>
           </li>
 
-          {% if user.username == 'admin' %}
+          {% if "ADMIN" in roles %}
           <li class="nav-item">
             <a class="nav-link" href="/users">User Management</a>
           </li>
           {% endif %}
         {% endif %}
-
       </ul>
 
       <div class="d-flex text-white">
@@ -49,7 +46,6 @@
           <a href="/login" class="btn btn-sm btn-outline-light">Login</a>
         {% endif %}
       </div>
-
     </div>
   </div>
 </nav>

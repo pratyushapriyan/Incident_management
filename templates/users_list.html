@@ -15,7 +15,7 @@
         <th>Full Name</th>
         <th>Email</th>
         <th>Department</th>
-        <th>Roles</th>
+        <th>Role</th>
         <th>Status</th>
         <th>Actions</th>
       </tr>
@@ -28,12 +28,15 @@
         <td>{{ u.username }}</td>
         <td>{{ u.full_name }}</td>
         <td>{{ u.email }}</td>
-        <td>{{ u.department_id }}</td>
 
         <td>
-          {% for r in roles_map[u.user_id] %}
-            <span class="badge bg-secondary">{{ r }}</span>
-          {% endfor %}
+          {{ departments.get(u.department_id, "—") }}
+        </td>
+
+        <td>
+          <span class="badge bg-secondary">
+            {{ user_role_map.get(u.user_id, "USER") }}
+          </span>
         </td>
 
         <td>
@@ -45,13 +48,9 @@
         </td>
 
         <td>
-          <a href="/users/edit/{{ u.user_id }}" class="btn btn-sm btn-outline-primary">Edit</a>
-          <a href="/users/toggle_active/{{ u.user_id }}" class="btn btn-sm btn-outline-warning">
-            {% if u.is_active %}Deactivate{% else %}Activate{% endif %}
-          </a>
-          <a href="/users/delete/{{ u.user_id }}" class="btn btn-sm btn-outline-danger"
-             onclick="return confirm('Delete user permanently?')">
-            Delete
+          <a href="/users/{{ u.user_id }}/edit"
+             class="btn btn-sm btn-outline-primary">
+            Edit
           </a>
         </td>
       </tr>
