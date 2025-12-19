@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 # ---------- DB CONFIG ----------
 # CHANGE these to match your MariaDB setup
 DB_USER = "incident_user"
-DB_PASS = "StrongPassword123!"
+DB_PASS = "Incident123"
 DB_HOST = "127.0.0.1"
 DB_PORT = 3306
 DB_NAME = "incident_db"
